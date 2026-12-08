@@ -4,6 +4,8 @@ import {
   calculateEnoughPlayers,
   Comment,
   DayData,
+  isMinPlayers,
+  MinPlayers,
   PlayerAttendanceStats,
   Vote,
   VoteSummary,
@@ -40,14 +42,17 @@ function getSql(): NeonQueryFunction<false, false> {
   return sqlClient;
 }
 
-function isSchemaMissingError(error: unknown): boolean {
+function requiresSchemaUpdate(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
-  const code = (error as { code?: string }).code;
-  // 42P01 = undefined_table, 42703 = undefined_column
-  return code === '42P01' || code === '42703';
+  const { code, constraint } = error as { code?: string; constraint?: string };
+  return (
+    code === '42P01' || // undefined table
+    code === '42703' || // undefined column
+    (code === '23514' && constraint === 'votes_min_players_check')
+  );
 }
 
-// Initialize database tables (only invoked lazily if schema doesn't exist yet)
+// Initialize or upgrade tables lazily when an operation encounters an older schema.
 export async function initializeDatabase(): Promise<void> {
   if (schemaInitialized) return;
   if (!initPromise) {
@@ -59,7 +64,7 @@ export async function initializeDatabase(): Promise<void> {
           user_name VARCHAR(100) NOT NULL,
           vote_date DATE NOT NULL,
           attendance VARCHAR(10) NOT NULL CHECK (attendance IN ('yes', 'no')),
-          min_players VARCHAR(10) NOT NULL CHECK (min_players IN ('any', '6', '8')),
+          min_players VARCHAR(10) NOT NULL CHECK (min_players IN ('any', '6', '7', '8')),
           guests INTEGER DEFAULT 0 CHECK (guests >= 0 AND guests <= 10),
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -69,7 +74,9 @@ export async function initializeDatabase(): Promise<void> {
 
       await sql`
         ALTER TABLE votes
-        ADD COLUMN IF NOT EXISTS guests INTEGER DEFAULT 0 CHECK (guests >= 0 AND guests <= 10)
+        ADD COLUMN IF NOT EXISTS guests INTEGER DEFAULT 0 CHECK (guests >= 0 AND guests <= 10),
+        DROP CONSTRAINT IF EXISTS votes_min_players_check,
+        ADD CONSTRAINT votes_min_players_check CHECK (min_players IN ('any', '6', '7', '8'))
       `;
 
       await sql`
@@ -98,13 +105,13 @@ export async function initializeDatabase(): Promise<void> {
 
 /**
  * Executes a DB operation directly with zero DDL overhead on warm/existing DBs,
- * automatically initializing tables and retrying once if a fresh DB lacks schema.
+ * initializing or upgrading tables and retrying once on a schema mismatch.
  */
 async function withSchemaFallback<T>(operation: () => Promise<T>): Promise<T> {
   try {
     return await operation();
   } catch (error) {
-    if (!schemaInitialized && isSchemaMissingError(error)) {
+    if (requiresSchemaUpdate(error)) {
       await initializeDatabase();
       return await operation();
     }
@@ -118,8 +125,7 @@ function normalizeVote(row: Record<string, unknown>): Vote {
     user_name: String(row.user_name),
     vote_date: String(row.vote_date),
     attendance: row.attendance === 'no' ? 'no' : 'yes',
-    min_players:
-      row.min_players === '6' || row.min_players === '8' ? row.min_players : 'any',
+    min_players: isMinPlayers(row.min_players) ? row.min_players : 'any',
     guests: Math.max(0, Number(row.guests) || 0),
     created_at:
       row.created_at instanceof Date
@@ -211,7 +217,7 @@ export async function upsertVote(
   userName: string,
   voteDate: string,
   attendance: 'yes' | 'no',
-  minPlayers: 'any' | '6' | '8',
+  minPlayers: MinPlayers,
   guests: number = 0
 ): Promise<Vote> {
   const safeGuests = attendance === 'no' ? 0 : Math.min(10, Math.max(0, Math.trunc(guests)));

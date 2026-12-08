@@ -1,9 +1,20 @@
+export const MIN_PLAYERS_OPTIONS = ['any', '6', '7', '8'] as const;
+export type MinPlayers = (typeof MIN_PLAYERS_OPTIONS)[number];
+
+export function isMinPlayers(value: unknown): value is MinPlayers {
+  return MIN_PLAYERS_OPTIONS.some((option) => option === value);
+}
+
+export function formatMinPlayersCzech(minimum: MinPlayers): string {
+  return minimum === 'any' ? 'Bez minima' : `Min. ${minimum} hráčů`;
+}
+
 export interface Vote {
   id: number;
   user_name: string;
   vote_date: string; // YYYY-MM-DD
   attendance: 'yes' | 'no';
-  min_players: 'any' | '6' | '8';
+  min_players: MinPlayers;
   guests: number;
   created_at: string;
   updated_at: string;
@@ -19,7 +30,7 @@ export interface Comment {
 
 export interface VoteUserSummary {
   name: string;
-  minPlayers: 'any' | '6' | '8';
+  minPlayers: MinPlayers;
   guests: number;
 }
 
@@ -96,8 +107,7 @@ export function buildVoteSummary(votes: Vote[]): VoteSummary {
     }
 
     const guests = vote.attendance === 'yes' ? Math.max(0, Number(vote.guests) || 0) : 0;
-    const minPlayers: 'any' | '6' | '8' =
-      vote.min_players === '6' || vote.min_players === '8' ? vote.min_players : 'any';
+    const minPlayers = isMinPlayers(vote.min_players) ? vote.min_players : 'any';
 
     const bucket = summary[vote.attendance];
     bucket.count += 1;
@@ -120,63 +130,28 @@ export function buildVoteSummary(votes: Vote[]): VoteSummary {
  * Determines whether there are enough players to play, accounting for both
  * voters AND their guests as well as each voter's minimum-players requirement.
  */
-export function calculateEnoughPlayers(summary: VoteSummary): boolean {
-  const { totalPlayers, usersWithMinPlayers } = summary.yes;
-  if (totalPlayers === 0) return false;
-
-  const specificMinVoters = usersWithMinPlayers.filter((u) => u.minPlayers !== 'any');
-
-  if (specificMinVoters.length === 0) {
-    return totalPlayers >= 4;
-  }
-
-  // Unique numeric minimum thresholds sorted descending (e.g. [8, 6])
-  const uniqueMinRequirements = [
-    ...new Set(specificMinVoters.map((u) => parseInt(u.minPlayers, 10))),
-  ].sort((a, b) => b - a);
-
-  for (const minThreshold of uniqueMinRequirements) {
-    // Count ALL players (voters + their guests) who are satisfied at this threshold
-    const satisfiedPlayers = usersWithMinPlayers.reduce((sum, user) => {
-      const satisfied =
-        user.minPlayers === 'any' || parseInt(user.minPlayers, 10) <= minThreshold;
-      return satisfied ? sum + 1 + (user.guests || 0) : sum;
-    }, 0);
-
-    if (satisfiedPlayers >= minThreshold) {
-      return true;
-    }
-  }
-
-  // Fallback: even if specific-threshold voters aren't satisfied, check if "any" players alone are >= 4
-  const unconditionalPlayers = usersWithMinPlayers.reduce((sum, user) => {
-    return user.minPlayers === 'any' ? sum + 1 + (user.guests || 0) : sum;
-  }, 0);
-
-  return unconditionalPlayers >= 4;
+export function calculateEnoughPlayers(summary: VoteSummary, extraUnconditionalPlayers = 0): boolean {
+  return getEffectivePlayerCount(summary, extraUnconditionalPlayers) >= 4;
 }
 
 /**
  * Computes how many players would actually play (the largest satisfied cohort).
  */
-export function getEffectivePlayerCount(summary: VoteSummary): number {
-  const { usersWithMinPlayers } = summary.yes;
-  if (usersWithMinPlayers.length === 0) return 0;
+export function getEffectivePlayerCount(summary: VoteSummary, extraUnconditionalPlayers = 0): number {
+  const { totalPlayers, usersWithMinPlayers } = summary.yes;
+  let playerCount = totalPlayers + extraUnconditionalPlayers;
 
-  for (const threshold of [8, 6]) {
-    const satisfiedPlayers = usersWithMinPlayers.reduce((sum, user) => {
-      const satisfied =
-        user.minPlayers === 'any' || parseInt(user.minPlayers, 10) <= threshold;
-      return satisfied ? sum + 1 + (user.guests || 0) : sum;
-    }, 0);
-    if (satisfiedPlayers >= threshold) {
-      return satisfiedPlayers;
-    }
+  // When a voter drops out, losing their guests can put another minimum out of reach.
+  while (playerCount > 0) {
+    const eligiblePlayers = usersWithMinPlayers.reduce((sum, user) => {
+      if (user.minPlayers !== 'any' && Number(user.minPlayers) > playerCount) return sum;
+      return sum + 1 + (user.guests || 0);
+    }, extraUnconditionalPlayers);
+    if (eligiblePlayers === playerCount) break;
+    playerCount = eligiblePlayers;
   }
 
-  return usersWithMinPlayers.reduce((sum, user) => {
-    return user.minPlayers === 'any' ? sum + 1 + (user.guests || 0) : sum;
-  }, 0);
+  return playerCount;
 }
 
 export function formatPlayersCzech(count: number): string {

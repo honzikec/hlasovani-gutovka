@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getVotesForDate, upsertVote } from '@/lib/db';
-import { buildVoteSummary } from '@/lib/types';
+import { buildVoteSummary, isMinPlayers } from '@/lib/types';
 import { isValidDateString } from '@/lib/dates';
 
 export const dynamic = 'force-dynamic';
@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!['any', '6', '8'].includes(minPlayers)) {
+    if (!isMinPlayers(minPlayers)) {
       return NextResponse.json(
         { error: 'Neplatná hodnota minimálního počtu hráčů' },
         { status: 400 }

@@ -25,10 +25,13 @@ import {
 } from 'lucide-react';
 import {
   DayData,
+  MIN_PLAYERS_OPTIONS,
+  type MinPlayers,
   buildVoteSummary,
   calculateEnoughPlayers,
   createEmptySummary,
   formatGuestsCzech,
+  formatMinPlayersCzech,
   formatPlayersCzech,
   formatVotersCzech,
 } from '@/lib/types';
@@ -46,7 +49,7 @@ interface VotingAppProps {
   initialError?: string;
 }
 
-type VoteKey = 'yes-any' | 'yes-6' | 'yes-8' | 'no-any';
+type VoteKey = `yes-${MinPlayers}` | 'no-any';
 
 const USERNAME_STORAGE_KEY = 'footballVotingUsername';
 const usernameListeners = new Set<() => void>();
@@ -292,14 +295,14 @@ export default function VotingApp({
 
   const handleVote = async (
     attendance: 'yes' | 'no',
-    minPlayers: 'any' | '6' | '8'
+    minPlayers: MinPlayers
   ) => {
     if (!trimmedName) {
       setError('Zadejte své jméno');
       return;
     }
 
-    const voteKey: VoteKey = `${attendance}-${minPlayers}` as VoteKey;
+    const voteKey: VoteKey = attendance === 'yes' ? `yes-${minPlayers}` : 'no-any';
     setSubmittingVote(voteKey);
     setError('');
 
@@ -395,6 +398,7 @@ export default function VotingApp({
   const totalPlayers = summary.yes.totalPlayers;
   const totalGuests = summary.yes.guestsCount;
   const enoughPlayers = calculateEnoughPlayers(summary);
+  const onePlayerShort = !isPastDate && !enoughPlayers && calculateEnoughPlayers(summary, 1);
   const progressPct = Math.min(100, Math.round((totalPlayers / 8) * 100));
 
   return (
@@ -688,12 +692,16 @@ export default function VotingApp({
                       ) : (
                         <>
                           <AlertTriangle className="h-4 w-4 shrink-0" />
-                          <span>
-                            Málo hráčů na hru
-                            {totalPlayers < 4
-                              ? ` (chybí alespoň ${4 - totalPlayers})`
-                              : ' (nesplněna minima hráčů)'}
-                          </span>
+                          {onePlayerShort ? (
+                            <span>Chybí jeden hráč</span>
+                          ) : (
+                            <span>
+                              Málo hráčů na hru
+                              {totalPlayers < 4
+                                ? ` (chybí alespoň ${4 - totalPlayers})`
+                                : ' (nesplněna minima hráčů)'}
+                            </span>
+                          )}
                         </>
                       )}
                     </div>
@@ -931,7 +939,7 @@ export default function VotingApp({
                     )}
                   </h4>
                   <div className="space-y-2">
-                    {(['any', '6', '8'] as const).map((minPlayers) => {
+                    {MIN_PLAYERS_OPTIONS.map((minPlayers) => {
                       const key: VoteKey = `yes-${minPlayers}`;
                       const isSubmittingThis = submittingVote === key;
                       const isSelected =
@@ -944,21 +952,25 @@ export default function VotingApp({
                           type="button"
                           onClick={() => handleVote('yes', minPlayers)}
                           disabled={submittingVote !== null}
-                          className={`flex w-full items-center justify-between rounded-xl px-4 py-2.5 text-sm font-semibold transition cursor-pointer disabled:opacity-60 ${
+                          aria-pressed={isSelected}
+                          className={`flex w-full items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-left text-sm font-semibold transition cursor-pointer disabled:opacity-60 ${
                             isSelected
                               ? 'bg-emerald-700 text-white shadow-sm ring-2 ring-emerald-500 ring-offset-1'
                               : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-2xs'
                           }`}
                         >
                           <span>
-                            {minPlayers === 'any'
-                              ? 'Bez minima'
-                              : `Min. ${minPlayers} hráčů`}
+                            {formatMinPlayersCzech(minPlayers)}
+                            {minPlayers === '7' && (
+                              <span className="block text-xs font-normal">
+                                Určitě se přidá někdo z předchozí party.
+                              </span>
+                            )}
                           </span>
                           {isSubmittingThis ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                           ) : isSelected ? (
-                            <Check className="h-4 w-4" />
+                            <Check className="h-4 w-4 shrink-0" />
                           ) : null}
                         </button>
                       );
@@ -981,6 +993,7 @@ export default function VotingApp({
                     type="button"
                     onClick={() => handleVote('no', 'any')}
                     disabled={submittingVote !== null}
+                    aria-pressed={myVote?.attendance === 'no'}
                     className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition cursor-pointer disabled:opacity-60 ${
                       myVote?.attendance === 'no'
                         ? 'bg-rose-700 text-white shadow-sm ring-2 ring-rose-500 ring-offset-1'

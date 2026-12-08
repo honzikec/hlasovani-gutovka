@@ -4,6 +4,7 @@ import {
   Vote,
   WednesdayOverviewRow,
   calculateEnoughPlayers,
+  formatMinPlayersCzech,
 } from './types';
 
 // UTF-8 BOM so Microsoft Excel detects UTF-8 and displays Czech diacritics properly
@@ -32,12 +33,6 @@ function toCsv(headers: string[], rows: Array<Array<string | number | boolean | 
     ...rows.map((row) => row.map(sanitizeCsvCell).join(',')),
   ];
   return UTF8_BOM + lines.join('\r\n') + '\r\n';
-}
-
-function formatMinPlayersCs(min: string): string {
-  if (min === '6') return 'Min. 6 hráčů';
-  if (min === '8') return 'Min. 8 hráčů';
-  return 'Bez minima';
 }
 
 function formatTimestampCs(iso: string): string {
@@ -77,7 +72,7 @@ export function generateSingleDayCsv(dayData: DayData): string {
     v.attendance === 'yes' ? 'Přijde' : 'Nepřijde',
     v.attendance === 'yes' ? v.guests : 0,
     v.attendance === 'yes' ? 1 + v.guests : 0,
-    v.attendance === 'yes' ? formatMinPlayersCs(v.min_players) : '',
+    v.attendance === 'yes' ? formatMinPlayersCzech(v.min_players) : '',
     formatTimestampCs(v.created_at),
     formatTimestampCs(v.updated_at),
   ]);
@@ -166,7 +161,7 @@ export function generateRangeDetailCsv(votes: Vote[]): string {
     v.attendance === 'yes' ? 'Přijde' : 'Nepřijde',
     v.attendance === 'yes' ? v.guests : 0,
     v.attendance === 'yes' ? 1 + v.guests : 0,
-    v.attendance === 'yes' ? formatMinPlayersCs(v.min_players) : '',
+    v.attendance === 'yes' ? formatMinPlayersCzech(v.min_players) : '',
     formatTimestampCs(v.created_at),
     formatTimestampCs(v.updated_at),
   ]);
